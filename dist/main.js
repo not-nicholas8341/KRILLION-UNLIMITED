@@ -68,7 +68,7 @@
     $('best').textContent=depthText(stats.high)
     $('bestButton').hidden=match
     $('help').hidden=page!=='home'
-    $('homeButton').hidden=page==='home'
+    $('homeButton').hidden=page==='home' || page==='descending'
     for (const id of ['progress','gauges','location','sonar']) $(id).hidden=!match
     if (match) {
       $('round').textContent='Round '+(dive.round+1)+' of '+ROUNDS
@@ -95,8 +95,13 @@
     const ids=deal(DIVE_BANK,recent)
     recent=recent.concat(ids).slice(-DIVE_BANK.length)
     write('recent',recent)
-    dive=new Dive(ids.map(id=>byId.get(id)),Date.now())
-    showQuestion()
+    clearInterval(clock)
+    viewPage('descending')
+    Ocean.go(0,null,true)
+    Ocean.plunge(0, true, () => {
+      dive=new Dive(ids.map(id=>byId.get(id)),Date.now())
+      showQuestion()
+    })
   }
   function home() {
     if ($('dialog').open) $('dialog').close()
@@ -155,7 +160,11 @@
     }
     $('answer').blur()
     if ($('dialog').open) $('dialog').close()
-    showReveal()
+    save()
+    if (result==='accepted') {
+      viewPage('descending')
+      Ocean.plunge(dive.depth, false, () => showReveal())
+    } else showReveal()
   }
   function showReveal(restored=false) {
     viewPage('reveal')
@@ -179,7 +188,7 @@
     motion($('rating').parentElement)
     revealed=performance.now()
     if(!restored) Sonar.play(miss?'miss':'win',result.tier)
-    Ocean.go(dive.depth,counters,restored)
+    Ocean.go(dive.depth,counters,true)
     save()
   }
 
@@ -402,6 +411,7 @@
     if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return
     if (e.key==='Enter' && e.repeat) {e.preventDefault();return}
     if ($('dialog').open) return
+    if(view==='descending') return
     if(e.key==='Escape') {
       e.preventDefault()
       if(view!=='home') requestHome()
