@@ -44,12 +44,10 @@ h1,h2{font:400 3rem/.98 var(--display);text-shadow:var(--shadow);text-wrap:balan
 .glyph canvas{height:100%;width:auto}
 #sea,.layer,.layer img,#wildlife,.shade{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
 #sea{position:fixed;z-index:0;background:#08125e;isolation:isolate}
-.layer{opacity:0;transform-origin:50% 50%}
 .layer img{object-fit:fill;image-rendering:pixelated}
-#reef{opacity:1}
-.shade{background:radial-gradient(ellipse at 50% 49%,#020e4e33,transparent 70%);transition:background-color .45s ease}
-body:not([data-page="home"]) .shade{background-color:#00092840}
-body[data-page="summary"] .shade{background-color:#00072578}
+.shade{background:radial-gradient(ellipse at 50% 49%,#010a3838,transparent 65%),radial-gradient(ellipse at center,transparent 57%,#00062138);transition:background-color .65s ease}
+body:not([data-page="home"]) .shade{background-color:#00092824}
+body[data-page="summary"] .shade{background-color:#000a30a1}
 main{position:relative;z-index:1}
 .screen{width:100%;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:110px 1.5rem 74px}
 .hud{
@@ -108,6 +106,11 @@ button.retro:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #start{margin-top:clamp(32px,6vh,68px);min-width:clamp(252px,23vw,316px);font-size:clamp(2.375rem,3.3vw,3rem);min-height:clamp(76px,9.6vh,92px)}
 .rules{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:13px;margin-top:1.1rem;color:#d3eeff;font:400 clamp(1.25rem,1.8vw,1.6rem)/1.25 var(--display);letter-spacing:.02em;text-shadow:0 2px 2px #071238}
 .rules i{display:block;background:#81edff;width:5px;height:5px;box-shadow:0 2px #071238}
+#motion{display:inline-flex;align-items:center;gap:8px;min-height:40px;margin-top:6px;padding:0 10px;color:#daefff;font-size:.95rem;text-shadow:0 2px #031337}
+#motion::before{content:'';width:23px;height:12px;border:2px solid var(--ink);background:linear-gradient(90deg,#e1eeff 42%,#354a71 42%);box-shadow:inset 0 0 0 1px #ffffff40}
+#motion[aria-pressed=true]::before{background:linear-gradient(90deg,#079a91 58%,#ccfffd 58%)}
+#motion[aria-pressed=false]{color:#ffe895}
+#motion:hover{color:white}
 
 #gauges{gap:18px}
 #gauges>div+div{border-left:2px solid #345a8e;padding-left:18px}
@@ -157,9 +160,7 @@ button.retro:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #hint{margin-top:12px;max-width:38ch;color:#def1ff;text-shadow:0 2px 4px var(--ink);text-wrap:balance}
 #hint:empty{display:none}
 #next{margin-top:clamp(30px,6vh,64px)}
-@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
-.enter{animation:rise .24s ease-out both}
 .shake{animation:shake .2s linear}
 #summary{padding-top:clamp(70px,9vh,116px);padding-bottom:max(2rem,env(safe-area-inset-bottom))}
 .recap{width:min(100%,632px)}
@@ -213,10 +214,6 @@ body:has(dialog[open]){overflow:hidden}
 .logResult b{font:400 1.875rem/1 var(--display);color:var(--sun)}
 .logResult .dots{display:flex;gap:4px;margin-top:6px}
 .logResult i{width:14px;height:12px}
-@media(min-aspect-ratio:22/10){
-  .layer img{object-fit:cover;object-position:50% 0}
-  #reef img{object-fit:fill}
-}
 @media(max-width:940px){#sonar{display:none} #gameTitle{width:min(77vw,90vh)}}
 @media(max-width:740px){
   .screen{padding:125px 19px 61px}
@@ -347,4 +344,68 @@ body:has(dialog[open]){overflow:hidden}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
   #sub .wake{display:none}
+}
+
+
+/* The stage clips both moving screens. The HUD and the distant reef stay
+   independent of the text so they can move at different speeds. */
+body[data-motion]{overflow:hidden}
+main.scrolling{height:100vh;height:100dvh;overflow:clip}
+body[data-motion]:not([data-motion="surface"]) main.scrolling{
+  mask-image:linear-gradient(transparent 12%,#000 20%,#000 84%,transparent 94%)
+}
+@media(max-width:740px) and (min-height:541px){
+  body[data-motion]:not([data-motion="surface"]) main.scrolling{
+    mask-image:linear-gradient(transparent 110px,#000 138px,#000 calc(100% - 70px),transparent calc(100% - 38px))
+  }
+}
+main.scrolling>.screen{position:absolute;inset:0 0 auto;will-change:transform,opacity}
+main.scrolling :is(.meter,#answerForm,#feedback,#skip){
+  opacity:var(--controls,1);
+  translate:0 calc((1 - var(--controls,1)) * 24px);
+}
+body[data-motion="launch"] :is(#gauges,#progress,#sonar,#location){
+  animation:instrument-in .55s ease-out both
+}
+body[data-motion="launch"] #progress{animation-delay:.11s}
+body[data-motion="advance"] #miniSub canvas{animation:tilt 1.8s ease-in-out}
+body[data-motion="surface"] #rows li{animation:log-in .48s ease-out .27s backwards}
+body[data-motion="surface"] #rows li:nth-child(2){animation-delay:.32s}
+body[data-motion="surface"] #rows li:nth-child(3){animation-delay:.37s}
+body[data-motion="surface"] #rows li:nth-child(4){animation-delay:.42s}
+body[data-motion="surface"] #rows li:nth-child(5){animation-delay:.47s}
+body[data-motion="surface"] #rows li:nth-child(6){animation-delay:.52s}
+body[data-motion="surface"] #rows li:nth-child(7){animation-delay:.57s}
+@keyframes log-in{from{opacity:0;translate:0 -15px}}
+@keyframes instrument-in{from{opacity:0;translate:0 -28px}}
+@keyframes tilt{40%{rotate:23deg}70%{rotate:7deg}}
+#dialogBody label input[type=checkbox]{display:inline-block;width:auto;margin-right:5px}
+
+/* Overlapping sections of one water column, measured in viewport heights. */
+.landscape,.water{position:absolute;inset:0;pointer-events:none}
+.landscape{will-change:transform}
+.landscape>.layer{inset:auto 0 auto;width:100%}
+#reef{top:0;height:145%}
+#twilight{top:104%;height:174%}
+#canyon{top:239%;height:172%}
+#trench{top:370%;height:216%}
+.landscape>.layer:not(:first-child){mask-image:linear-gradient(transparent,#000 22%)}
+.water{background:linear-gradient(#031542,#00061d 85%);opacity:0}
+#flight{
+  pointer-events:none;position:fixed;inset:0 auto auto 0;
+  z-index:2;will-change:transform,opacity;
+}
+#pilot{position:absolute;width:128px;height:80px;filter:drop-shadow(0 5px 0 #01133960) drop-shadow(0 0 22px #46faff54)}
+#pilot canvas{width:100%;height:100%}
+#cargo{
+  position:absolute;left:0;translate:-50% 0;
+  background:#031941f2;border:2px solid color-mix(in srgb,var(--accent) 72%,#032452);
+  color:var(--accent);box-shadow:0 4px 0 #011230,0 0 24px #003267;
+  font:400 clamp(1.55rem,3.1vw,2.25rem)/1 var(--display);letter-spacing:.02em;
+  text-align:center;max-width:min(68vw,480px);width:max-content;overflow-wrap:anywhere;
+  padding:.2em .55em .27em;text-wrap:balance;
+}
+#cargo:empty{display:none}
+@media(max-aspect-ratio:4/5){
+  .landscape .layer:not(#reef) img{width:150%;left:-25%}
 }
