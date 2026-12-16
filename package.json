@@ -1,0 +1,11 @@
+{
+  "name": "deepdrop-trivia",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Seven timed rounds of deep-sea trivia, with unlimited dives.",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" }
+}
