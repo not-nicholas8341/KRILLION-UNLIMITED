@@ -59,6 +59,65 @@
     el.classList.add(cls)
   }
 
+
+  let scrolling=false
+  let station=DiveTransition.stop('home')
+  let settle=null
+
+  function arrival() {
+    scrolling=false
+    if(view==='question') {
+      counters(dive.depth)
+      tick=0
+      clock=setInterval(updateTime,50)
+      updateTime()
+      $('answer').focus({preventScroll:true})
+    } else if(view==='reveal') {
+      counters(dive.depth)
+      revealed=performance.now()
+      $('next').focus({preventScroll:true})
+      $('announcer').textContent=[$('rating').textContent,dive.last.name,
+        TIERS[dive.last.tier].points+' points',$('hint').textContent].filter(Boolean).join('. ')
+    } else if(view==='summary') {
+      $('announcer').textContent='Dive complete. '+dive.score+' points. '+depthText(dive.depth)
+      $('again').focus({preventScroll:true})
+    }
+  }
+
+  function scrollToScreen(render) {
+    // Results are readable during ascent. A replay can finish that trip early.
+    settle?.()
+    const oldScreen=$(view)
+    const from=station
+    const rect=$('sub').getBoundingClientRect()
+    const origin={width:rect.width,center:(rect.top+rect.height/2)/innerHeight}
+    scrolling=true
+    render()
+    station=DiveTransition.stop(view,dive.round,dive.depth)
+    const path=DiveTransition.route(from,station)
+    const result=view==='reveal' ? dive.last : null
+    if (view==='question') {
+      dive.deadline=Date.now()+DURATION+(Ocean.diveScroll ? path.duration : 0)
+      save()
+    }
+    settle=DiveTransition.run({
+      path,oldScreen,nextScreen:$(view),origin,result,count:counters,
+      land(){
+        if (document.hidden) return
+        if (result) Sonar.play(result.tier===MISS?'miss':'win',result.tier)
+        else if (view==='summary') Sonar.play('end')
+        else if (view==='question') Sonar.play('go')
+      },
+      finish(){
+        if(view==='question') {
+          dive.deadline=Date.now()+DURATION
+          save()
+        }
+        arrival()
+      }
+    })
+  }
+
   function viewPage(page) {
     view=page
     clearInterval(clock)
@@ -68,7 +127,7 @@
     $('best').textContent=depthText(stats.high)
     $('bestButton').hidden=match
     $('help').hidden=page!=='home'
-    $('homeButton').hidden=page==='home' || page==='descending'
+    $('homeButton').hidden=page==='home'
     for (const id of ['progress','gauges','location','sonar']) $(id).hidden=!match
     if (match) {
       $('round').textContent='Round '+(dive.round+1)+' of '+ROUNDS
@@ -84,36 +143,35 @@
     }
     window.scrollTo(0,0)
   }
-  function counters(depth) {
-    $('depth').textContent=depthText(depth)
-    $('score').textContent=fmt(Math.round(depth/10))
+  function counters(depth,score=Math.round(depth/10)) {
+    const meters=depthText(depth), points=fmt(score)
+    if ($('depth').textContent!==meters) $('depth').textContent=meters
+    if ($('score').textContent!==points) $('score').textContent=points
   }
   function start() {
-    if (view!=='home' && view!=='summary') return
+    if (scrolling || (view!=='home' && view!=='summary')) return
     Sonar.unlock()
-    Sonar.play('go')
     const ids=deal(DIVE_BANK,recent)
     recent=recent.concat(ids).slice(-DIVE_BANK.length)
     write('recent',recent)
     clearInterval(clock)
-    viewPage('descending')
-    Ocean.go(0,null,true)
-    Ocean.plunge(0, true, () => {
-      dive=new Dive(ids.map(id=>byId.get(id)),Date.now())
-      showQuestion()
-    })
+    dive=new Dive(ids.map(id=>byId.get(id)),Date.now())
+    scrollToScreen(showQuestion)
   }
   function home() {
+    settle?.()
+    settle=null
     if ($('dialog').open) $('dialog').close()
     dive=null
     save()
     viewPage('home')
-    Ocean.go(0,null,true)
+    station=DiveTransition.stop('home')
+    Ocean.place(station)
     $('announcer').textContent=''
   }
 
   function updateTime() {
-    if (view!=='question') return
+    if (scrolling || view!=='question') return
     const now=Date.now(), left=dive.remaining(now)
     if (left<=0) {
       submit(false, now)
@@ -130,22 +188,18 @@
   }
   function showQuestion() {
     viewPage('question')
-    Ocean.go(dive.depth,counters,true)
     const {prompt,topic}=dive.current
     $('topic').textContent=topic
     $('prompt').textContent=prompt
     $('answer').value=''
     $('answer').removeAttribute('aria-invalid')
     $('feedback').textContent=''
-    motion($('prompt'))
-    $('answer').focus({preventScroll:true})
-    tick=0
-    save()
-    clock=setInterval(updateTime,50)
-    updateTime()
+    $('air').style.transform='scaleX(1)'
+    $('time').textContent=Math.ceil(DURATION/1000)+'s'
+    $('time').parentElement.classList.remove('urgent')
   }
   function submit(pass=false,now=Date.now()) {
-    if(view!=='question') return
+    if(scrolling || view!=='question') return
     const result=dive.submit($('answer').value,now,pass)
     if (result==='locked') return
     if (result==='retry') {
@@ -161,12 +215,9 @@
     $('answer').blur()
     if ($('dialog').open) $('dialog').close()
     save()
-    if (result==='accepted') {
-      viewPage('descending')
-      Ocean.plunge(dive.depth, false, () => showReveal())
-    } else showReveal()
+    scrollToScreen(showReveal)
   }
-  function showReveal(restored=false) {
+  function showReveal() {
     viewPage('reveal')
     const result=dive.last
     const def=TIERS[result.tier]
@@ -183,17 +234,10 @@
       : result.tier===RED_HERRING ? 'A popular pick that sounds unusual.' : ''
     $('hint').textContent=hint
     $('next').textContent=final?'See results':'Descend'
-    $('announcer').textContent=[title,result.name,def.points+' points',hint].filter(Boolean).join('. ')
-    $('next').focus({preventScroll:true})
-    motion($('rating').parentElement)
-    revealed=performance.now()
-    if(!restored) Sonar.play(miss?'miss':'win',result.tier)
-    Ocean.go(dive.depth,counters,true)
-    save()
   }
 
   function proceed() {
-    if(view!=='reveal' || performance.now()-revealed<290) return
+    if(scrolling || view!=='reveal' || performance.now()-revealed<290) return
     dive.next(Date.now())
     if(dive.phase==='summary') {
       const record=dive.depth>stats.high
@@ -201,17 +245,14 @@
         items:[{...dive.save(),finished:Date.now()},...stats.items].slice(0,20)}
       write('stats',stats)
       save()
-      Sonar.play('end')
-      summary(record)
+      scrollToScreen(() => summary(record))
     } else {
-      Sonar.play('go')
-      showQuestion()
+      scrollToScreen(showQuestion)
     }
   }
 
   function summary(record=false) {
     viewPage('summary')
-    Ocean.go(dive.depth,null,true)
     $('done').textContent=dive.depth===7000?'Perfect dive':record?'New personal best':'Dive complete'
     $('total').textContent=depthText(dive.depth)
     $('details').textContent=dive.score+' / 700 points  ·  '+Deepdrop.zone(dive.depth)
@@ -228,8 +269,6 @@
       $('rows').lastElementChild.append(row)
     })
     resetCopy()
-    $('announcer').textContent='Dive complete. '+dive.score+' points. '+depthText(dive.depth)
-    motion($('done').parentElement)
   }
 
   function resetCopy() {
@@ -287,11 +326,18 @@
   }
   function instructions() {
     const body=dialog('How to play')
+    const toggle=make('input')
+    toggle.type='checkbox'
+    toggle.checked=Ocean.diveScroll
+    toggle.addEventListener('change',()=>Ocean.setDiveScroll(toggle.checked))
+    const motionLabel=make('label')
+    motionLabel.append(toggle,' Animate dive transitions')
+    body.append(motionLabel)
     body.append(make('p','Answer 7 questions. You have 25 seconds for each one. Type a guess and press Enter or tap Dive.'))
     body.append(make('p','The first accepted answer counts. If a guess misses, try again before time runs out. Skips and timeouts earn 0 points.'))
     const legend=make('div',null,'legend')
     for(const tier of bands) legend.append(legendRow(tier))
-    body.append(legend,make('p','Each point takes you 10 meters deeper. Seven legendary answers reach the trench floor at 7,000 m.'))
+    body.append(legend,make('p','Each question has one Legendary answer worth 100 points. Each point takes you 10 meters deeper. Seven legendary answers reach the trench floor at 7,000 m.'))
     body.append(make('p','Rarity is set in advance. A red herring is a popular answer that sounds obscure.','note'))
     dialogButton('Got it',()=>$('dialog').close())
   }
@@ -381,6 +427,7 @@
   $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')) dismiss()})
   $('dialog').addEventListener('close',()=>{
     previousDialog=null
+    if(scrolling) return
     if(view==='question') $('answer').focus({preventScroll:true})
     else if(dialogFocus && dialogFocus.isConnected && dialogFocus.getClientRects().length) dialogFocus.focus({preventScroll:true})
   })
@@ -390,6 +437,7 @@
   $('again').addEventListener('click',start)
   $('next').addEventListener('click',proceed)
   $('help').addEventListener('click',instructions)
+  $('motion').addEventListener('click',()=>Ocean.setDiveScroll(!Ocean.diveScroll))
   $('bestButton').addEventListener('click',logbook)
   $('homeButton').addEventListener('click',requestHome)
   $('sound').addEventListener('click',()=>{
@@ -408,10 +456,9 @@
   })
   $('copy').addEventListener('click',copy)
   document.addEventListener('keydown',e=>{
-    if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return
+    if (scrolling || e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return
     if (e.key==='Enter' && e.repeat) {e.preventDefault();return}
     if ($('dialog').open) return
-    if(view==='descending') return
     if(e.key==='Escape') {
       e.preventDefault()
       if(view!=='home') requestHome()
@@ -429,7 +476,13 @@
   soundState()
   dive=Dive.restore(read('dive',null,true),byId,Date.now())
   if(!dive) home()
-  else if(dive.phase==='summary') summary()
-  else if(dive.phase==='reveal') showReveal(true)
-  else showQuestion()
+  else {
+    if(dive.phase==='summary') summary()
+    else if(dive.phase==='reveal') showReveal()
+    else showQuestion()
+    station=DiveTransition.stop(view,dive.round,dive.depth)
+    Ocean.place(station)
+    save()
+    arrival()
+  }
 })()

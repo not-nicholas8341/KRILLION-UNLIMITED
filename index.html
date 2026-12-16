@@ -19,19 +19,23 @@
   <script defer src="catalog.js"></script>
   <script defer src="engine.js"></script>
   <script defer src="art.js"></script>
+  <script defer src="transition.js"></script>
   <script defer src="ocean.js"></script>
   <script defer src="sound.js"></script>
   <script defer src="main.js"></script>
 </head>
 <body data-page="home">
   <div id="sea" aria-hidden="true">
-    <picture class="layer" id="reef">
-      <source media="(max-aspect-ratio: 4/5)" srcset="assets/portrait.webp">
-      <img src="assets/reef.webp" fetchpriority="high" alt="">
-    </picture>
-    <div class="layer" id="twilight"><img src="assets/twilight.webp" fetchpriority="low" alt=""></div>
-    <div class="layer" id="canyon"><img src="assets/canyon.webp" fetchpriority="low" alt=""></div>
-    <div class="layer" id="trench"><img src="assets/trench.webp" fetchpriority="low" alt=""></div>
+    <div class="landscape">
+      <picture class="layer" id="reef">
+        <source media="(max-aspect-ratio: 4/5)" srcset="assets/portrait.webp">
+        <img src="assets/reef.webp" fetchpriority="high" alt="">
+      </picture>
+      <div class="layer" id="twilight"><img src="assets/twilight.webp" fetchpriority="low" alt=""></div>
+      <div class="layer" id="canyon"><img src="assets/canyon.webp" fetchpriority="low" alt=""></div>
+      <div class="layer" id="trench"><img src="assets/trench.webp" fetchpriority="low" alt=""></div>
+    </div>
+    <div class="water"></div>
     <canvas id="wildlife"></canvas>
     <div class="shade"></div>
   </div>
@@ -66,6 +70,7 @@
         <div class="rules">
           <span>7 questions</span><i></i><span>25s each</span><i></i><span>Unlimited dives</span>
         </div>
+        <button id="motion" type="button" aria-label="Dive motion" aria-pressed="false">Dive motion</button>
         <noscript>Turn on JavaScript to play Deepdrop.</noscript>
       </div>
     </section>
@@ -113,6 +118,10 @@
       </div>
     </section>
   </main>
+  <div id="flight" aria-hidden="true" hidden>
+    <div id="pilot"></div>
+    <div id="cargo"></div>
+  </div>
   <div id="sonar" aria-hidden="true" hidden>
     <div id="miniSub"></div>
     <div class="track"></div>

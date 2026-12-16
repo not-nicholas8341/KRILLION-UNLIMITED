@@ -31,11 +31,21 @@ globalThis.Deepdrop = (() => {
     const exact = new Map(), variants = new Map(), entries = []
     const special = new Set((question.herring || '').split('|').filter(Boolean).map(normalize))
     const sets = typeof question.tiers === 'function' ? question.tiers() : question.tiers
+    let legendaryAssigned = false
+    const previousLegendary = new Set()
     sets.forEach((row, i) => {
       if (!row) return
       for (const candidate of row.split('|')) {
         const [name, ...aliases] = candidate.split('~').map(s => s.trim())
-        const item = {name, tier:special.has(normalize(name)) ? RED_HERRING : i}
+        let tier = special.has(normalize(name)) ? RED_HERRING : i
+        if (tier === 4) {
+          if (legendaryAssigned) {
+            previousLegendary.add(name)
+            tier = 3
+          }
+          legendaryAssigned = true
+        }
+        const item = {name, tier}
         entries.push(item)
         for (const alias of [name, ...aliases]) {
           const key = normalize(alias)
@@ -54,7 +64,7 @@ globalThis.Deepdrop = (() => {
       }
     })
     for (const [key, item] of variants) if (key && item && !exact.has(key)) exact.set(key, item)
-    const index = {exact, entries}
+    const index = {exact, entries, previousLegendary}
     indices.set(question, index)
     return index
   }
@@ -207,7 +217,13 @@ globalThis.Deepdrop = (() => {
         if (result?.tier===MISS && ['pass','timeout'].includes(result.reason)) {
           dive.results.push({tier:MISS, name:'', reason:result.reason})
         } else {
-          const item = indexFor(dive.questions[i]).entries.find(e=>e.name===result?.name && e.tier===result.tier)
+          const index = indexFor(dive.questions[i])
+          // Keep points that were awarded before the one-Legendary rule.
+          if (result?.tier === 4 && index.previousLegendary.has(result.name)) {
+            dive.results.push({tier:4, name:result.name})
+            continue
+          }
+          const item = index.entries.find(e=>e.name===result?.name && e.tier===result.tier)
           if (!item) return null
           dive.results.push({...item})
         }
