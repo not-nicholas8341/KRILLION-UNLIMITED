@@ -65,15 +65,21 @@ globalThis.Ocean = (() => {
     ctx.imageSmoothingEnabled=false
     draw(performance.now()/1000)
   }
+  let submerged=0, camera=0, flight=null
   function scenery(depth) {
+    const inGame=document.body.dataset.page!=='home'
+    if (!flight) submerged=inGame?1:0
+    const darkness=.22*submerged+.48*(1-Math.exp(-depth/1550))
+    byId('sea').style.setProperty('--water-light',String(1-darkness))
     const entering=fade(depth,80,680),night=fade(depth,1100,2550),deep=fade(depth,3800,5700)
     const blend=[1-entering,entering*(1-night),night*(1-deep),deep]
     const offsets=[-Math.min(12,depth*.05),8-Math.min(16,depth*.0065),
       8-Math.max(0,depth-900)*.0033,9-Math.max(0,depth-3800)*.0028]
     layers.forEach((layer,i)=>{
       layer.style.opacity=String(blend[i])
+      layer.style.filter='brightness(var(--water-light))'
       // Slide a little of the image out at each edge. No stretching of objects in motion.
-      const y=offsets[i]
+      const y=offsets[i] - (i===0?9*submerged:0)
       const zoom = i===0 ? 1 + Math.abs(y)/50 : 1.185
       layer.style.transform='translateY('+y.toFixed(2)+'%) scale('+zoom+')'
     })
@@ -104,7 +110,7 @@ globalThis.Ocean = (() => {
   }
   function draw(t) {
     ctx.clearRect(0,0,W,H)
-    const fraction=level*.12
+    const fraction=level*.12+camera
     const shallow=saturate(1-level/1800)
     ctx.fillStyle=level>3500?'#a2ffee':'#b0faff'
     for (const s of specks) {
@@ -114,7 +120,7 @@ globalThis.Ocean = (() => {
     }
     ctx.globalAlpha=.29+.23*shallow
     for (const b of strings) {
-      const x=b.x*W+Math.sin(t*.85+b.y*30)*4, y=wrap(b.y*H-t*b.v-level*.16,H+20)-10
+      const x=b.x*W+Math.sin(t*.85+b.y*30)*4, y=wrap(b.y*H-t*b.v-level*.16-camera*1.45,H+20)-10
       ctx.drawImage(bubbles[b.i],Math.round(x),Math.round(y))
     }
     if(shallow) {
@@ -136,6 +142,16 @@ globalThis.Ocean = (() => {
       for(let i=0;i<5;i++) jelly((i%2 ? .08 : .77)*W+i*7,wrap(H*.38*i-fraction-2*t,H+65)-26,t+i,i)
     }
     ctx.globalAlpha=1
+    if (flight) {
+      const p=flight.progress
+      const size=Math.max(52,Math.min(90,W*.22))
+      const x=W*(.32+.22*p), y=H*(.14+.58*p)
+      ctx.save()
+      ctx.translate(x,y)
+      ctx.rotate(.45*Math.sin(Math.PI*p)+.12)
+      ctx.drawImage(subs[Math.floor(t*12)%6],-size/2,-size*.31,size,size*.625)
+      ctx.restore()
+    }
   }
   function frame(now) {
     raf=0
@@ -143,8 +159,18 @@ globalThis.Ocean = (() => {
     if (travel) {
       const f=saturate((now-began)/travel)
       level=start+(goal-start)*smooth(f)
+      if (flight) {
+        flight.progress=smooth(f)
+        camera=flight.origin+H*flight.progress*(1.15+Math.min(1,(goal-start)/1000))
+        if(flight.opening) submerged=flight.progress
+      }
       scenery(level)
-      if (f>=1) travel=0
+      if (f>=1) {
+        travel=0
+        const done=flight?.done
+        flight=null
+        if(done) done()
+      }
     }
     if(now-lastFrame>=32 || reduced.matches) {
       lastFrame=now
@@ -154,6 +180,17 @@ globalThis.Ocean = (() => {
     if (!reduced.matches || travel) raf=requestAnimationFrame(frame)
   }
   function run(){if(!raf) raf=requestAnimationFrame(frame)}
+  function plunge(depth,opening,done) {
+    if(reduced.matches) {go(depth,null,true);done();return}
+    start=level
+    goal=depth
+    HUD=null
+    began=performance.now()
+    travel=opening?1250:1100+Math.min(600,depth-start)
+    flight={opening,done,progress:0,origin:camera}
+    if(opening) submerged=0
+    run()
+  }
   function go(depth, callback=null, instant=false) {
     start=level
     goal=depth
@@ -166,8 +203,8 @@ globalThis.Ocean = (() => {
   }
   addEventListener('resize',resize)
   document.addEventListener('visibilitychange',run)
-  reduced.addEventListener?.('change',()=>{if(reduced.matches) go(goal,HUD,true);run()})
+  reduced.addEventListener?.('change',()=>{if(reduced.matches) {const done=flight?.done;flight=null;go(goal,HUD,true);if(done)done()}run()})
   resize()
   go(0)
-  return {go}
+  return {go,plunge}
 })()
