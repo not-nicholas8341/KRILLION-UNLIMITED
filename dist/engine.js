@@ -28,7 +28,11 @@ globalThis.Deepdrop = (() => {
 
   function indexFor(question) {
     if (indices.has(question)) return indices.get(question)
-    const exact = new Map(), variants = new Map(), entries = []
+    const exact = new Map(), variants = new Map(), plurals = new Map(), entries = []
+    // Proper names and word clues may depend on the exact spelling.
+    const flexible = /^(casual|easy)-/.test(question.id) && !question.variant &&
+      ['animals','food','home','outdoors','school','creative','travel','classics'].includes(question.group)
+    const singular = value=>value.replace(/ies$/, 'y').replace(/(ch|sh|ss|x|zz|bus)es$/, '$1').replace(/([^su])s$/, '$1')
     const special = new Set((question.herring || '').split('|').filter(Boolean).map(normalize))
     const sets = typeof question.tiers === 'function' ? question.tiers() : question.tiers
     let legendaryAssigned = false
@@ -52,6 +56,11 @@ globalThis.Deepdrop = (() => {
           if (!key) continue
           if (!exact.has(key)) exact.set(key, item)
           if (question.strict) continue
+          if (flexible && key.length>=4) {
+            const root=singular(key)
+            if (!plurals.has(root)) plurals.set(root,item)
+            else if (plurals.get(root)!==item) plurals.set(root,null)
+          }
           const forms = []
           if (/^the\s/i.test(alias)) forms.push(alias.slice(4))
           if (alias.includes('&')) forms.push(alias.replaceAll('&',''))
@@ -64,7 +73,7 @@ globalThis.Deepdrop = (() => {
       }
     })
     for (const [key, item] of variants) if (key && item && !exact.has(key)) exact.set(key, item)
-    const index = {exact, entries, previousLegendary}
+    const index = {exact, entries, previousLegendary, inflected: flexible ? key=>plurals.get(singular(key)) : null}
     indices.set(question, index)
     return index
   }
@@ -95,12 +104,17 @@ globalThis.Deepdrop = (() => {
     if (!value || value.length>120) return null
     if (question.strict && !/^[a-z]+$/i.test(value)) return null
     const key = normalize(value)
-    const {exact} = indexFor(question)
+    const {exact,inflected} = indexFor(question)
     const hit = exact.get(key)
     if (hit) return hit
     // A spelling question really does need a correctly spelled word.
     if (question.strict) return null
     if (/^the\s/i.test(value) && exact.has(key.slice(3))) return exact.get(key.slice(3))
+    if (inflected) {
+      const withoutArticle=normalize(value.replace(/^(?:a|an|the)\s+/i,''))
+      const variant=exact.get(withoutArticle)||inflected(withoutArticle)
+      if (variant) return variant
+    }
     if (key.length < 4 || /\d/.test(key)) return null
     let best = null, bestDistance = 3, tied = false
     for (const [alias, entry] of exact) {
@@ -137,13 +151,15 @@ globalThis.Deepdrop = (() => {
     const lastDive = new Set(recent.slice(-ROUNDS))
     const list = shuffle(bank, random)
     const picked = [], groups = new Map(), families = new Set(), topics = new Set()
+    let variants = 0
     const penalty = (q, first) =>
       1e6 * Number(lastDive.has(q.id)) +
       1e5 * Number(families.has(q.family || q.id)) +
+      5e4 * Number(Boolean(q.variant) && variants>=1) +
       1e4 * Number(first && !q.starter) +
       2000 * (groups.get(q.group) || 0) +
       500 * Number(topics.has(q.topic)) +
-      100 * (recency.get(q.id) || 0) / Math.max(1, recent.length)
+      (q.variant ? 2500 : 100) * (recency.get(q.id) || 0) / Math.max(1, recent.length)
     for (let i=0; i<ROUNDS; i++) {
       let best = 0, cost = Infinity
       list.forEach((q,n) => {
@@ -152,6 +168,7 @@ globalThis.Deepdrop = (() => {
       })
       const [item] = list.splice(best, 1)
       picked.push(item.id)
+      if (item.variant) variants++
       families.add(item.family || item.id)
       groups.set(item.group, (groups.get(item.group) || 0)+1)
       topics.add(item.topic)

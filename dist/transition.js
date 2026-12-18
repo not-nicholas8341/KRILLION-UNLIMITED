@@ -1,218 +1,241 @@
 'use strict'
 
-// Positions are viewport heights. Course progress moves the camera even when
-// the player earns no meters. The far reef moves more slowly than the current.
 globalThis.DiveTransition = (() => {
-  const clamp = t => Math.min(1, Math.max(0, t))
-  const mix = (a,b,t) => a + (b-a)*t
-  function ease(t, start=0, end=1) {
-    const v=clamp((t-start)/(end-start))
-    return v*v*(3-2*v)
+  const clamp=x=>Math.max(0,Math.min(x,1))
+  const ease=x=>x<.5 ? 4*x*x*x : 1-4*(1-x)**3
+  const out=x=>1-(1-clamp(x))**3
+  const VISIBLE_METERS=260
+  function projection(height,cameraDepth) {
+    const pxPerMeter=height/VISIBLE_METERS, anchorY=height*.5
+    const depthToScreenY=worldDepth=>anchorY+(worldDepth-cameraDepth)*pxPerMeter
+    return {depthToScreenY,pxPerMeter,anchorY,top:cameraDepth-VISIBLE_METERS/2}
+  }
+  // Match Dive.depth's ten meters per point without changing the scoring table.
+  const sinkMeters=tier=>tier.sinkMeters??tier.points*10
+  function markers(startDepth) {
+    return Deepdrop.TIERS.filter(t=>sinkMeters(t)>0).map(t=>({
+      depth:startDepth+sinkMeters(t),label:t.name.toUpperCase()+' · '+t.points,
+      color:t.color,crossedAt:null
+    })).sort((a,b)=>a.depth-b.depth)
+  }
+  function stop(page,round=0,depth=0) {
+    const surface=page==='home'||page==='summary'
+    return {page,round,depth,cameraDepth:surface?60:depth,
+      current:surface?0:60+(round+1)*26,surface:surface?1:0}
+  }
+  // Reward order is determined by earned meters, not the engine's storage order.
+  const profiles=[
+    {landing:1800,beat:0,enter:250,scale:1,glow:.15,bob:2},
+    {landing:2150,beat:0,enter:280,scale:.92,glow:.25,bob:2,bubbles:5},
+    {landing:2650,beat:0,enter:320,scale:.85,peak:1.05,glow:.35,bob:3,tilt:3,rings:1},
+    {landing:3300,beat:100,enter:350,scale:.8,peak:1.06,glow:.46,bob:3,rings:1,sparks:10,spacing:true},
+    {landing:3600,beat:140,enter:380,scale:.8,peak:1.06,glow:.56,bob:4,rings:2,sparks:16,shake:2},
+    {landing:3800,beat:160,enter:410,scale:.78,peak:1.07,glow:.68,bob:4,rings:2,sparks:24,shake:3,shimmer:true}
+  ]
+  const quiet={landing:520,beat:0,enter:250,scale:1,glow:0,bob:0}
+  function revealProfile(tier) {
+    if(!tier || !tier.points) return quiet
+    const rank=Deepdrop.TIERS.filter(t=>t.points>0 && t.points<tier.points).length
+    return profiles[Math.min(rank,profiles.length-1)]
+  }
+  function route(from,to,tier) {
+    const kind=to.page==='summary'?'surface':to.page==='question'?'prompt':'drop'
+    const skip=kind==='drop' && from.depth===to.depth
+    const meters=to.depth-from.depth
+    const profile=revealProfile(kind==='drop' ? tier??Deepdrop.TIERS.find(t=>sinkMeters(t)===meters) : null)
+    const landing=kind==='prompt'?3000:kind==='surface'?1800:profile.landing
+    const buttonAt=landing+profile.beat+profile.enter+300
+    const duration=kind==='drop'?buttonAt+200:landing
+    return {from,to,kind,skip,landing,duration,profile,buttonAt}
+  }
+  function sample(path,ms) {
+    const {from,to,kind,landing,skip}=path
+    const drop=kind==='drop', delay=drop&&!skip?500:0
+    const u=clamp((ms-delay)/(landing-delay)), progress=ease(u)
+    const cameraDepth=from.cameraDepth+(to.cameraDepth-from.cameraDepth)*progress
+    const reveal=clamp((ms-landing)/400)
+    const depth=drop&&!skip && ms>delay?Math.round(cameraDepth):kind==='prompt'?to.depth:from.depth
+    const score=kind==='prompt'?to.depth/10:Math.round((from.depth+(to.depth-from.depth)*out(reveal))/10)
+    const flutter=drop&&!skip?clamp(ms/500)*ease(clamp((landing-ms)/600)):0
+    const angle=11*flutter*Math.sin(u*5*Math.PI)
+    const sway=12*flutter*Math.sin(u*4*Math.PI+.85)
+    // The cubic tail slows continuously through the last 60m. Its derivative
+    // gives actual meters per millisecond, including each profile's duration.
+    const velocity=drop?12*Math.min(u,1-u)**2*(to.depth-from.depth)/(landing-delay):0
+    const current=from.current+(to.current-from.current)*progress
+    const surface=kind==='prompt'?from.surface*(1-clamp(ms/600)):to.surface*progress
+    return {cameraDepth,depth,score,angle,sway,velocity,current,surface,progress,reveal,u,
+      fade:1-clamp((ms-landing)/300),ms}
   }
 
-  function stop(page, round=0, depth=0) {
-    if (page==='home' || page==='summary') return {page, depth:0, current:0, reef:0}
-    const landed=page==='reveal'
-    return {
-      page, depth,
-      current: .98 + round*1.25 + (landed ? .58 : 0) + depth*.0024,
-      reef: .36 + round*.265 + (landed ? .115 : 0) + depth*.000395
+  function run({path,oldScreen,nextScreen,result,count,land,finish}) {
+    const $=id=>document.getElementById(id)
+    const {kind,from,to,landing,duration,skip,profile,buttonAt}=path
+    const card=$('card'), controls=$('controls'), pill=$('countdown'), cargo=$('cargo')
+    const next=$('next'), feedback=$('feedback')
+    const pip=$('pips').children[to.round]
+    const lines=markers(from.depth)
+    const coloredText=document.createElement('span')
+    const leaving=kind==='prompt' && from.page==='reveal' && Ocean.diveScroll
+    if(leaving) {
+      oldScreen.hidden=false
+      oldScreen.inert=true
     }
-  }
+    let landed=false,done=false,seconds=0,passed=0
+    const setPhase=name=>{document.body.dataset.phase=name}
+    const reduced=!Ocean.diveScroll
+    const tint=result && !skip ? Deepdrop.TIERS[result.tier].color : null
+    if(kind==='prompt') {
+      setPhase('PRE_ROUND_DESCENT')
+      controls.hidden=true
+      pill.hidden=false
+      count(to.depth,to.depth/10)
+    } else if(result) {
+      setPhase('DIVING')
+      oldScreen.hidden=false
+      oldScreen.inert=true
+      controls.hidden=true
+      nextScreen.hidden=true
+      pip.className='current'
+      pip.style.backgroundColor=''
+      cargo.hidden=skip
+      next.disabled=true
+      cargo.textContent=skip?'':'“'+result.name+'” ▼'
+      if(tint) {
+        coloredText.className='coloredText'
+        coloredText.dataset.answer=cargo.textContent
+        coloredText.style.color=tint
+        cargo.append(coloredText)
+      }
+      for(const line of lines) {
+        if(skip || line.depth>to.depth) break
+        const layer=document.createElement('span')
+        layer.className='tint'
+        layer.style.setProperty('--tint',line.color)
+        cargo.append(layer)
+        line.layer=layer
+      }
+      if(!skip && feedback.textContent && !$('answer').hasAttribute('aria-invalid')) {
+        controls.hidden=false
+        controls.classList.add('correction')
+      }
+      if(!skip) Sonar.play('dive',result.tier)
+    } else setPhase('SURFACE')
 
-  function route(from, to) {
-    const gained=to.depth-from.depth
-    let kind, duration
-    if (to.page==='summary') {
-      kind='surface'
-      duration=2600+Math.min(1400,from.depth*.42)
-    } else if (to.page==='reveal') {
-      kind='answer'
-      duration=gained ? 2080+gained*1.35 : 1550
-    } else if (from.page==='reveal') {
-      kind='advance'
-      duration=1950
-    } else {
-      kind='launch'
-      duration=2400
-    }
-    return {from,to,kind,duration}
-  }
-
-  function sample(path,elapsed) {
-    const {from,to,kind,duration}=path
-    const t=clamp(elapsed/duration)
-    let p
-    if (kind==='surface') {
-      // Start with a short acceleration and coast up through the lighter water.
-      p=1-(1-t)**3*(1+3*t)
-    } else if (kind==='answer') {
-      // Dip as the answer leaves the dock, then follow it to the earned depth.
-      p=.12*ease(t,0,.26)+.88*ease(t,.07,.84)
-    } else {
-      p=ease(t,0,.95)
-    }
-    return {
-      t, p,
-      current:mix(from.current,to.current,p),
-      reef:mix(from.reef,to.reef,p),
-      depth:mix(from.depth,to.depth,p)
-    }
-  }
-
-  // Both screens, the ocean, sound cues and the input unlock share a clock.
-  // A change of motion preference or a suspended tab settles the same route.
-  function play(path, paint, finish) {
-    const begin=performance.now()
-    let raf=0, done=false
-    function tick(now) {
-      if (done) return
-      const last=!Ocean.diveScroll || document.hidden
-      const frame=sample(path,last ? path.duration : now-begin)
-      paint(frame)
-      if (frame.t===1) {
-        done=true
-        document.removeEventListener('visibilitychange',settle)
-        finish()
-      } else raf=requestAnimationFrame(tick)
-    }
-    function settle() {
-      if (!document.hidden) return
-      cancelAnimationFrame(raf)
-      tick(performance.now())
-    }
-    document.addEventListener('visibilitychange',settle)
-    tick(begin)
-    return () => {
-      if (done) return
-      cancelAnimationFrame(raf)
-      tick(begin+path.duration)
-    }
-  }
-
-  function move(element,y,alpha) {
-    element.style.transform='translate3d(0,'+(y*innerHeight)+'px,0)'
-    element.style.opacity=alpha
-  }
-
-  // The boat leaves the title at its actual on-screen position. A scored
-  // answer travels with it while the milestones slide past in world space.
-  function pilotFrame(path,origin,boat,frame) {
-    const {t,p}=frame
-    const launch=path.kind==='launch'
-    const bank=ease(t,.35,.69)
-    const width=launch ? mix(origin.width||108,Math.min(innerWidth*.22,118),bank)
-                       : Math.min(innerWidth*.24,114)
-    const x=launch ? .5+.18*ease(t,0,.38)+.29*bank : .5+.042*Math.sin(p*Math.PI*2)
-    const y=launch ? mix(origin.center||-.12,.56,ease(t,0,.46))-.18*bank
-                   : .46+.052*Math.sin(p*Math.PI)-.054*ease(t,.56,.8)
-    const opacity=launch ? 1-ease(t,.52,.69) : ease(t,.08,.22)*(1-ease(t,.64,.79))
-    const angle=launch ? 23*Math.sin(t*5.3) : 12*Math.sin(t*4.5)
-    boat.style.transform='translate3d('+x*innerWidth+'px,'+y*innerHeight+'px,0)'
-    boat.style.opacity=opacity
-    const pilot=boat.firstElementChild
-    pilot.style.transform='translate(-50%,-50%) rotate('+angle+'deg) scale('+width/128+')'
-    boat.lastElementChild.style.top=(width*.4+6)+'px'
-    return {x,y,width:width/innerWidth,opacity}
-  }
-
-  function run({path,oldScreen,nextScreen,origin,result,count,land,finish}) {
-    const {kind,from,to}=path
-    const main=nextScreen.parentElement
-    const hud=document.querySelector('.hud')
-    const boat=document.getElementById('flight')
-    const question=document.getElementById('question')
-    const sub=document.getElementById('sub')
-    const skip=result?.tier===Deepdrop.MISS
-    const hasBoat=kind==='launch' || kind==='answer'
-    const marks=[]
-    if (kind==='answer' && !skip) {
-      for (let d=from.depth+200; d<=to.depth-100; d+=200) marks.push(d)
-      marks.push(to.depth)
-    }
-    let passed=0,landed=false,unlocked=false
-    function signal() {
-      if (landed) return
+    function arrive() {
+      if(landed) return
       landed=true
+      if(result) {
+        oldScreen.hidden=true
+        nextScreen.hidden=false
+        pip.className=skip?'failed':''
+        if(!skip) pip.style.backgroundColor=Deepdrop.TIERS[result.tier].color
+        setPhase('REVEAL')
+        if(!skip && !reduced) Ocean.reward(profile,tint)
+      }
       land()
     }
-    if (!Ocean.diveScroll) {
-      Ocean.place(to)
-      signal()
-      finish()
-      return
-    }
-    if (kind==='answer') Sonar.play('dive')
-    else if (kind==='surface') Sonar.play('surface')
-    else Sonar.play('go')
-    main.inert=true
-    main.classList.add('scrolling')
-    hud.inert=true
-    document.body.dataset.motion=kind
-    oldScreen.hidden=false
-    oldScreen.setAttribute('aria-hidden','true')
-    if (hasBoat) {
-      boat.hidden=false
-      if (kind==='launch') sub.style.visibility='hidden'
-      const label=boat.lastElementChild
-      label.textContent=result?.name||''
-      if (result) label.style.setProperty('--accent',Deepdrop.TIERS[result.tier].color)
-    }
-
-    function unlock() {
-      if (unlocked) return
-      unlocked=true
-      oldScreen.hidden=true
-      oldScreen.removeAttribute('aria-hidden')
-      for (const node of [oldScreen,nextScreen]) {
-        node.style.removeProperty('transform')
-        node.style.removeProperty('opacity')
-      }
-      question.style.removeProperty('--controls')
-      boat.hidden=true
-      sub.style.removeProperty('visibility')
-      main.classList.remove('scrolling')
-      main.inert=hud.inert=false
-      delete document.body.dataset.motion
-      finish()
-    }
-
-    return play(path,frame=>{
-      const {t,p}=frame
-      const leader=hasBoat ? pilotFrame(path,origin,boat,frame) : null
-      const strength=ease(t,0,.19)*(1-ease(t,.62,.91))
-      Ocean.place(frame,{strength,leader,marks})
-      if (kind==='surface') {
-        if (unlocked) return
-        const entry=ease(t,0,.26)
-        move(oldScreen,entry*.58,1-ease(t,0,.15))
-        move(nextScreen,-.12*(1-entry),ease(t,.07,.22))
-        if (t>=.12) signal()
-        if (t>=.36) unlock()
-        return
-      }
-      const score=kind==='answer' ? mix(from.depth,to.depth,ease(t,.8,.98)) : to.depth
-      count(Math.round(frame.depth),Math.round(score/10))
-      if (kind==='answer') {
-        question.style.setProperty('--controls',1-ease(t,0,.115))
-        move(oldScreen,-.96*ease(t,0,.52),1-ease(t,.09,.36))
-        const arrive=ease(t,.59,.93)
-        move(nextScreen,(1-arrive)*.64,ease(t,.67,.9))
-        while (passed<marks.length && frame.depth>=marks[passed]) {
-          if (t<.76 && !skip) Sonar.play('mark',passed)
+    function update(elapsed) {
+      const ms=reduced && kind!=='prompt'?duration:elapsed
+      const f=sample(path,ms)
+      if(reduced) Object.assign(f,{cameraDepth:to.cameraDepth,current:to.current,surface:to.surface})
+      if(kind==='prompt') {
+        const left=Math.max(1,Math.ceil((3000-ms)/1000))
+        if(left!==seconds) {
+          seconds=left
+          pill.textContent='descending · the clock starts in '+left
+        }
+        if(leaving) {
+          const exit=out(ms/320)
+          oldScreen.style.opacity=1-exit
+          oldScreen.style.transform='translate3d(0,'+(-20*exit)+'px,0)'
+          oldScreen.hidden=ms>=320
+        }
+        card.style.opacity=reduced?1:clamp((ms-(leaving?320:0))/420)
+        card.style.transform=reduced?'':'translate3d(0,'+18*(1-out(ms/3000))+'dvh,0)'
+        f.facts=f.progress
+      } else if(result) {
+        count(f.depth,f.score)
+        const launch=clamp(ms/500)
+        const rise=projection(innerHeight,f.cameraDepth).depthToScreenY(from.depth)-innerHeight/2
+        card.style.transform='translate3d(0,'+(rise-innerHeight*.72*launch*launch)+'px,0)'
+        if(ms>1450 && !controls.hidden) controls.hidden=true
+        f.trail=!skip && ms<landing+300
+        f.rush=to.depth-from.depth>=300
+        f.launch=launch
+        f.facts=f.fade
+        f.lines=lines
+        while(!skip && passed<lines.length && f.cameraDepth>=lines[passed].depth) {
+          lines[passed].crossedAt=ms
+          if(!reduced && ms<landing && !document.hidden) Sonar.play('mark',passed)
           passed++
         }
-        if (t>=.8) signal()
-      } else {
-        const exit=kind==='launch' ? ease(t,.02,.28) : ease(p,.1,.53)
-        move(oldScreen,-1.13*p,1-exit)
-        move(nextScreen,(1-p)*1.06,ease(p,.13,.58))
-        question.style.setProperty('--controls',ease(t,.74,.98))
+        if(tint) {
+          // Crossfade prepainted borders and halos without animating shadows.
+          // Ease into the next color over the last few meters so even
+          // the final crossing is visible before the capsule disappears.
+          const upcoming=lines[passed]
+          let remaining=1
+          if(upcoming?.layer) {
+            const preview=.65*ease(clamp(1-(upcoming.depth-f.cameraDepth)/14))
+            upcoming.layer.style.opacity=preview
+            remaining-=preview
+          }
+          for(let i=passed-1;i>=0;i--) {
+            const line=lines[i]
+            const strength=.65+.35*out((ms-line.crossedAt)/130)
+            line.layer.style.opacity=remaining*strength
+            remaining*=1-strength
+          }
+          const blend=f.u*f.u*(3-2*f.u)
+          coloredText.style.opacity=blend
+        }
+        cargo.style.opacity=out(launch)*(1-clamp((ms-landing-profile.beat)/175))
+        cargo.style.transform='translate3d(calc(-50% + '+f.sway+'px),-50%,0) rotate('+f.angle+'deg) scale('+(.85+.15*out(launch))+')'
+        if(ms>=landing) {
+          arrive()
+          const elapsed=ms-landing-profile.beat
+          const p=clamp(elapsed/profile.enter)
+          const scale=profile.peak
+            ? p<.62 ? profile.scale+(profile.peak-profile.scale)*out(p/.62)
+              : profile.peak-(profile.peak-1)*out((p-.62)/.38)
+            : profile.scale+(1-profile.scale)*out(p)
+          const lock=clamp((ms-landing)/180)
+          const shake=(profile.shake||0)*Math.sin(lock*Math.PI*4)*(1-lock)
+          cargo.style.translate=shake+'px 0'
+          nextScreen.style.opacity=profile.peak?out(p*1.6):p
+          nextScreen.style.transform='scale('+scale+')'
+          next.style.opacity=clamp((ms-buttonAt)/200)
+          f.rewardTime=elapsed
+        }
+      } else nextScreen.style.opacity=out(ms/600)
+      if(ms>=duration) {
+        complete()
+        return null
       }
-    },()=>{
+      return f
+    }
+    function complete() {
+      if(done) return
+      done=true
+      arrive()
+      controls.classList.remove('correction')
+      controls.hidden=false
+      pill.hidden=cargo.hidden=true
+      cargo.style.translate=''
+      next.disabled=false
+      oldScreen.hidden=true
+      oldScreen.inert=false
+      for(const el of [card,oldScreen,nextScreen,next,cargo]) {
+        el.style.opacity=''
+        el.style.transform=''
+      }
+      if(kind==='prompt') setPhase('ACTIVE_PROMPT')
       Ocean.place(to)
-      unlock()
-    })
+      finish()
+    }
+    Ocean.animate(update)
+    return complete
   }
-  return {stop,route,sample,run,ease}
+  return {stop,route,sample,run,markers,revealProfile,sinkMeters,projection,VISIBLE_METERS}
 })()

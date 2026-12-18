@@ -74,7 +74,7 @@
       $('answer').focus({preventScroll:true})
     } else if(view==='reveal') {
       counters(dive.depth)
-      revealed=performance.now()
+      revealed=Ocean.diveScroll?0:performance.now()
       $('next').focus({preventScroll:true})
       $('announcer').textContent=[$('rating').textContent,dive.last.name,
         TIERS[dive.last.tier].points+' points',$('hint').textContent].filter(Boolean).join('. ')
@@ -89,19 +89,18 @@
     settle?.()
     const oldScreen=$(view)
     const from=station
-    const rect=$('sub').getBoundingClientRect()
-    const origin={width:rect.width,center:(rect.top+rect.height/2)/innerHeight}
     scrolling=true
     render()
     station=DiveTransition.stop(view,dive.round,dive.depth)
-    const path=DiveTransition.route(from,station)
     const result=view==='reveal' ? dive.last : null
+    const path=DiveTransition.route(from,station,result && TIERS[result.tier])
     if (view==='question') {
-      dive.deadline=Date.now()+DURATION+(Ocean.diveScroll ? path.duration : 0)
+      // Keep the checkpoint within the engine’s restorable 25-second window.
+      dive.deadline=Date.now()+DURATION
       save()
     }
     settle=DiveTransition.run({
-      path,oldScreen,nextScreen:$(view),origin,result,count:counters,
+      path,oldScreen,nextScreen:$(view),result,count:counters,
       land(){
         if (document.hidden) return
         if (result) Sonar.play(result.tier===MISS?'miss':'win',result.tier)
@@ -128,7 +127,7 @@
     $('bestButton').hidden=match
     $('help').hidden=page!=='home'
     $('homeButton').hidden=page==='home'
-    for (const id of ['progress','gauges','location','sonar']) $(id).hidden=!match
+    for (const id of ['progress','gauges']) $(id).hidden=!match
     if (match) {
       $('round').textContent='Round '+(dive.round+1)+' of '+ROUNDS
       $('pips').replaceChildren()
@@ -151,8 +150,8 @@
   function start() {
     if (scrolling || (view!=='home' && view!=='summary')) return
     Sonar.unlock()
-    const ids=deal(DIVE_BANK,recent)
-    recent=recent.concat(ids).slice(-DIVE_BANK.length)
+    const ids=deal(CASUAL_BANK,recent)
+    recent=recent.concat(ids).slice(-CASUAL_BANK.length)
     write('recent',recent)
     clearInterval(clock)
     dive=new Dive(ids.map(id=>byId.get(id)),Date.now())
@@ -189,17 +188,20 @@
   function showQuestion() {
     viewPage('question')
     const {prompt,topic}=dive.current
-    $('topic').textContent=topic
+    $('topic').textContent='Prompt '+(dive.round+1)+' of '+ROUNDS+' · '+topic
     $('prompt').textContent=prompt
     $('answer').value=''
     $('answer').removeAttribute('aria-invalid')
     $('feedback').textContent=''
+    $('controls').hidden=false
     $('air').style.transform='scaleX(1)'
     $('time').textContent=Math.ceil(DURATION/1000)+'s'
     $('time').parentElement.classList.remove('urgent')
   }
   function submit(pass=false,now=Date.now()) {
     if(scrolling || view!=='question') return
+    const raw=$('answer').value.trim()
+    $('answer').blur()
     const result=dive.submit($('answer').value,now,pass)
     if (result==='locked') return
     if (result==='retry') {
@@ -208,11 +210,17 @@
       $('answer').setAttribute('aria-invalid','true')
       $('answer').focus({preventScroll:true})
       $('answer').select()
-      motion($('answerForm'),'shake')
+      motion($('answer'),'shake')
       Sonar.play('retry')
       return
     }
-    $('answer').blur()
+    $('feedback').textContent=''
+    Ocean.leaveAnswer()
+    if (dive.last.name) Ocean.launch($('answerForm').getBoundingClientRect())
+    if (dive.last.name && normalize(raw)!==normalize(dive.last.name)) {
+      $('answer').value=dive.last.name
+      $('feedback').textContent='“'+raw+'” → “'+dive.last.name+'”'
+    }
     if ($('dialog').open) $('dialog').close()
     save()
     scrollToScreen(showReveal)
@@ -224,16 +232,17 @@
     const miss=result.tier===MISS
     const final=dive.results.length===ROUNDS
     colored($('rating').parentElement,result.tier)
+    $('rating').parentElement.classList.toggle('miss',miss)
     Pixel.mount($('treasure'),def.icon)
     const title=miss ? result.reason==='timeout'?'Time’s up':'Skipped' : def.name
     $('rating').textContent=title
-    $('accepted').textContent=miss?'':result.name
-    $('reward').replaceChildren(make('span','+'+def.points+' pts'),make('i'),make('span','+'+depthText(def.points*10)))
+    $('accepted').textContent=miss?'':'“'+result.name+'”'
+    $('reward').replaceChildren(make('span','+'+def.points+' pts'),make('i'),make('span','sink '+depthText(DiveTransition.sinkMeters(def))))
     const sample=()=>indexFor(dive.current).entries.find(e=>e.tier===2)?.name
     const hint=miss ? 'One possible answer was “'+sample()+'”.'
-      : result.tier===RED_HERRING ? 'A popular pick that sounds unusual.' : ''
+      : result.tier===RED_HERRING ? 'A popular pick that sounds unusual.' : ['A little splash starts the dive.', 'You slipped past the school.', 'A flash of blue in the dark.', 'Even the anglerfish are impressed.', 'The trench remembers that one.'][result.tier]
     $('hint').textContent=hint
-    $('next').textContent=final?'See results':'Descend'
+    $('next').textContent=final?'See results':'Descend ▼'
   }
 
   function proceed() {
