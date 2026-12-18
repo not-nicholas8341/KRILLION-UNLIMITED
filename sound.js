@@ -70,9 +70,15 @@ globalThis.Sonar = (() => {
     }
     if(event==='mark') note(350+tier*85,.18,0,.23,'sine',590+tier*85)
     if(event==='dive') {
-      rush(false,1.55)
-      note(265,.14,0,.34,'triangle',170)
-      note(135,.78,.08,.44,'sine',58)
+      const styles=[
+        ()=>{rush(false,.72);note(310,.18,0,.24,'sine',235)},
+        ()=>{rush(false,.94);note(220,.34,0,.32,'triangle',110);note(590,.2,.12,.15,'sine',930)},
+        ()=>{rush(false,1.12);note(280,.23,0,.27,'sine',120);note(175,.5,.22,.35,'triangle',82)},
+        ()=>{rush(false,1.34);[392,311,233].forEach((f,i)=>note(f,.24,i*.105,.28,'triangle',f*.52));note(97,.72,.18,.32,'sine',45)},
+        ()=>{rush(false,1.65);[784,587,392,196].forEach((f,i)=>note(f,.34,i*.09,.29,'triangle',f*.45));note(55,1.1,.23,.42,'sine',32)},
+        ()=>{rush(false,1.02);note(740,.21,0,.3,'triangle',210);note(155,.53,.13,.34,'sine',68)}
+      ]
+      ;(styles[tier]||styles[0])()
     }
     if(event==='go') {
       rush(false,1.25)

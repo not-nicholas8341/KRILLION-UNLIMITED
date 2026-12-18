@@ -7,7 +7,8 @@
   <meta name="description" content="How deep can you dive? Find the rarest answers across seven timed trivia questions. Play as many times as you like.">
   <meta name="theme-color" content="#002c80">
   <link rel="icon" href="assets/icon.png">
-  <link rel="preload" href="assets/jersey-10-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/silkscreen-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/silkscreen-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="game.css">
   <script defer src="bank.js"></script>
   <script defer src="data/world.js"></script>
@@ -16,6 +17,11 @@
   <script defer src="data/everyday.js"></script>
   <script defer src="data/lexicon.js"></script>
   <script defer src="data/words.js"></script>
+  <script defer src="data/new-questions.js"></script>
+  <script defer src="data/casual.js"></script>
+  <script defer src="data/vocabulary.js"></script>
+  <script defer src="data/answer-additions.js"></script>
+  <script defer src="data/expanded.js"></script>
   <script defer src="catalog.js"></script>
   <script defer src="engine.js"></script>
   <script defer src="art.js"></script>
@@ -26,17 +32,8 @@
 </head>
 <body data-page="home">
   <div id="sea" aria-hidden="true">
-    <div class="landscape">
-      <picture class="layer" id="reef">
-        <source media="(max-aspect-ratio: 4/5)" srcset="assets/portrait.webp">
-        <img src="assets/reef.webp" fetchpriority="high" alt="">
-      </picture>
-      <div class="layer" id="twilight"><img src="assets/twilight.webp" fetchpriority="low" alt=""></div>
-      <div class="layer" id="canyon"><img src="assets/canyon.webp" fetchpriority="low" alt=""></div>
-      <div class="layer" id="trench"><img src="assets/trench.webp" fetchpriority="low" alt=""></div>
-    </div>
-    <div class="water"></div>
     <canvas id="wildlife"></canvas>
+    <canvas id="scale"></canvas>
     <div class="shade"></div>
   </div>
 
@@ -63,10 +60,9 @@
   <main>
     <section class="screen" id="home" aria-labelledby="gameTitle">
       <div class="splash">
-        <div id="sub" aria-hidden="true"></div>
         <h1 id="gameTitle"><span class="sr-only">Deepdrop</span></h1>
         <p class="tagline">The rarer your answer, the deeper you dive.</p>
-        <button class="retro primary" id="start">Start dive</button>
+        <button class="retro primary" id="start">Begin descent</button>
         <div class="rules">
           <span>7 questions</span><i></i><span>25s each</span><i></i><span>Unlimited dives</span>
         </div>
@@ -76,20 +72,26 @@
     </section>
     <section class="screen" id="question" hidden aria-labelledby="prompt">
       <div class="playArea">
-        <div class="meter">
+        <div id="card">
+          <p class="eyebrow" id="topic"></p>
+        <h1 id="prompt" aria-live="polite" aria-atomic="true"></h1>
+          <p class="tip">▼ rarer answers sink deeper</p>
+        </div>
+        <p id="countdown" role="status" hidden></p>
+        <div id="controls">
+        <form id="answerForm" autocomplete="off">
+          <div class="meter">
           <span id="timeIcon" class="glyph" data-sprite="clock"></span>
           <span id="time" role="timer" aria-label="Time remaining">25s</span>
           <div class="tank"><div id="air"></div></div>
         </div>
-        <p class="eyebrow" id="topic"></p>
-        <h1 id="prompt" aria-live="polite" aria-atomic="true"></h1>
-        <form id="answerForm" autocomplete="off">
           <label class="sr-only" for="answer">Your answer</label>
-          <input id="answer" name="answer" type="text" maxlength="100" enterkeyhint="go" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type your answer…" aria-describedby="prompt feedback">
+          <input id="answer" name="dive-answer-no-autofill" type="text" maxlength="100" enterkeyhint="go" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type your answer…" aria-describedby="prompt feedback">
           <button class="retro primary" id="submit" type="submit">Dive</button>
         </form>
         <p id="feedback" role="status"></p>
         <button class="plain" id="skip">Skip question</button>
+        </div>
       </div>
     </section>
     <section class="screen" id="reveal" hidden aria-labelledby="rating">
@@ -118,15 +120,7 @@
       </div>
     </section>
   </main>
-  <div id="flight" aria-hidden="true" hidden>
-    <div id="pilot"></div>
-    <div id="cargo"></div>
-  </div>
-  <div id="sonar" aria-hidden="true" hidden>
-    <div id="miniSub"></div>
-    <div class="track"></div>
-  </div>
-  <footer id="location" hidden><span id="zone"></span></footer>
+  <div id="cargo" aria-hidden="true" hidden></div>
   <dialog id="dialog" aria-labelledby="dialogTitle">
     <div class="window">
       <div class="dialogTop">
