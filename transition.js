@@ -25,12 +25,12 @@ globalThis.DiveTransition = (() => {
   }
   // Reward order is determined by earned meters, not the engine's storage order.
   const profiles=[
-    {landing:1800,beat:0,enter:250,scale:1,glow:.15,bob:2},
-    {landing:2150,beat:0,enter:280,scale:.92,glow:.25,bob:2,bubbles:5},
-    {landing:2650,beat:0,enter:320,scale:.85,peak:1.05,glow:.35,bob:3,tilt:3,rings:1},
-    {landing:3300,beat:100,enter:350,scale:.8,peak:1.06,glow:.46,bob:3,rings:1,sparks:10,spacing:true},
-    {landing:3600,beat:140,enter:380,scale:.8,peak:1.06,glow:.56,bob:4,rings:2,sparks:16,shake:2},
-    {landing:3800,beat:160,enter:410,scale:.78,peak:1.07,glow:.68,bob:4,rings:2,sparks:24,shake:3,shimmer:true}
+    {landing:2100,beat:0,enter:290,scale:1,glow:.15,bob:2},
+    {landing:2500,beat:0,enter:325,scale:.92,glow:.25,bob:2,bubbles:5},
+    {landing:3050,beat:0,enter:370,scale:.85,peak:1.05,glow:.35,bob:3,tilt:3,rings:1},
+    {landing:3800,beat:115,enter:405,scale:.8,peak:1.06,glow:.46,bob:3,rings:1,sparks:10,spacing:true},
+    {landing:4150,beat:160,enter:440,scale:.8,peak:1.06,glow:.56,bob:4,rings:2,sparks:16,shake:2},
+    {landing:4700,beat:250,enter:575,scale:.78,peak:1.07,glow:.68,bob:4,rings:2,sparks:24,shake:3,shimmer:true,crown:true}
   ]
   const quiet={landing:520,beat:0,enter:250,scale:1,glow:0,bob:0}
   function revealProfile(tier) {
@@ -76,6 +76,7 @@ globalThis.DiveTransition = (() => {
     const pip=$('pips').children[to.round]
     const lines=markers(from.depth)
     const coloredText=document.createElement('span')
+    const crown=profile.crown?document.createElement('span'):null
     const leaving=kind==='prompt' && from.page==='reveal' && Ocean.diveScroll
     if(leaving) {
       oldScreen.hidden=false
@@ -106,6 +107,11 @@ globalThis.DiveTransition = (() => {
         coloredText.dataset.answer=cargo.textContent
         coloredText.style.color=tint
         cargo.append(coloredText)
+      }
+      if(crown) {
+        crown.className='crown'
+        crown.style.color=tint
+        cargo.append(crown)
       }
       for(const line of lines) {
         if(skip || line.depth>to.depth) break
@@ -189,6 +195,11 @@ globalThis.DiveTransition = (() => {
           }
           const blend=f.u*f.u*(3-2*f.u)
           coloredText.style.opacity=blend
+        }
+        if(crown) {
+          const rise=clamp((ms-landing+1035)/620)
+          crown.style.opacity=out(rise)
+          crown.style.transform='translateY('+8*(1-rise)+'px) scale('+(out(rise)+.12*Math.sin(Math.PI*rise))+')'
         }
         cargo.style.opacity=out(launch)*(1-clamp((ms-landing-profile.beat)/175))
         cargo.style.transform='translate3d(calc(-50% + '+f.sway+'px),-50%,0) rotate('+f.angle+'deg) scale('+(.85+.15*out(launch))+')'
