@@ -111,6 +111,5 @@ test('each scored tier has a distinct profile and a guarded reveal',()=>{
     previousPeak=peak
   }
   assert.equal(DiveTransition.revealProfile(Deepdrop.TIERS[Deepdrop.RED_HERRING]).bubbles,5)
-  assert.equal(DiveTransition.revealProfile(tiers[0]).landing,1800)
-  assert.equal(previousDuration,3800)
+  assert.deepEqual(tiers.map(t=>DiveTransition.revealProfile(t).landing),[2100,2500,3050,3800,4150,4700])
 })

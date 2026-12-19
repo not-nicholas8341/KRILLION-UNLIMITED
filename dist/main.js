@@ -236,6 +236,7 @@
     Pixel.mount($('treasure'),def.icon)
     const title=miss ? result.reason==='timeout'?'Time’s up':'Skipped' : def.name
     $('rating').textContent=title
+    $('accepted').classList.toggle('crowned',Boolean(DiveTransition.revealProfile(def).crown))
     $('accepted').textContent=miss?'':'“'+result.name+'”'
     $('reward').replaceChildren(make('span','+'+def.points+' pts'),make('i'),make('span','sink '+depthText(DiveTransition.sinkMeters(def))))
     const sample=()=>indexFor(dive.current).entries.find(e=>e.tier===2)?.name
