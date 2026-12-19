@@ -219,7 +219,7 @@
     if (dive.last.name) Ocean.launch($('answerForm').getBoundingClientRect())
     if (dive.last.name && normalize(raw)!==normalize(dive.last.name)) {
       $('answer').value=dive.last.name
-      $('feedback').textContent='“'+raw+'” → “'+dive.last.name+'”'
+      $('feedback').textContent=raw+' → '+dive.last.name
     }
     if ($('dialog').open) $('dialog').close()
     save()
@@ -237,10 +237,10 @@
     const title=miss ? result.reason==='timeout'?'Time’s up':'Skipped' : def.name
     $('rating').textContent=title
     $('accepted').classList.toggle('crowned',Boolean(DiveTransition.revealProfile(def).crown))
-    $('accepted').textContent=miss?'':'“'+result.name+'”'
+    $('accepted').textContent=miss?'':result.name
     $('reward').replaceChildren(make('span','+'+def.points+' pts'),make('i'),make('span','sink '+depthText(DiveTransition.sinkMeters(def))))
     const sample=()=>indexFor(dive.current).entries.find(e=>e.tier===2)?.name
-    const hint=miss ? 'One possible answer was “'+sample()+'”.'
+    const hint=miss ? 'One possible answer was '+sample()+'.'
       : result.tier===RED_HERRING ? 'A popular pick that sounds unusual.' : ['A little splash starts the dive.', 'You slipped past the school.', 'A flash of blue in the dark.', 'Even the anglerfish are impressed.', 'The trench remembers that one.'][result.tier]
     $('hint').textContent=hint
     $('next').textContent=final?'See results':'Descend ▼'
@@ -356,7 +356,7 @@
     const item=run.results[i], q=run.questions[i]
     body.append(make('h3',q.prompt))
     const entries=indexFor(q).entries
-    body.append(make('p',item.name ? 'You answered “'+item.name+'” for '+TIERS[item.tier].points+' points.' : 'You missed this one.'))
+    body.append(make('p',item.name ? 'You answered '+item.name+' for '+TIERS[item.tier].points+' points.' : 'You missed this one.'))
     const search=make('input')
     search.type='search'
     search.autocomplete='off'
