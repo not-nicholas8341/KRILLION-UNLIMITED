@@ -74,7 +74,9 @@
     const stops=counts.map(part=>Math.floor(part*answers.length)).concat(answers.length-1)
     const tiers=stops.map((start,i)=>answers.slice(start,stops[i+1]).join('|'))
     tiers[1]=[tiers[1],...additions].join('|')
-    bank.push({id,group,topic,prompt,family,tiers,variant,starter:!variant})
+    const question={id,group,topic,prompt,family,tiers,variant,starter:!variant}
+    bank.push(question)
+    return question
   }
   const slug=text=>text.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
   const answerList=question=>question.tiers.join('|').split('|').filter(Boolean)
@@ -184,11 +186,13 @@
       if(seen.has(signature)) continue
       seen.add(signature)
       const additions=extras.map(answer=>answer.split('~').filter(name=>matches(normalized(name))).join('~')).filter(Boolean)
-      variants.push({key,condition,answers:eligible.map(x=>x.answer),additions})
+      variants.push({key,condition,matches,answers:eligible.map(x=>x.answer),additions})
     }
     for(const variant of variants) {
-      add(`easy-${id}-${variant.key}`,customGroup||base.group,customTopic||base.topic,
+      const question=add(`easy-${id}-${variant.key}`,customGroup||base.group,customTopic||base.topic,
         `Name ${subject} whose name ${variant.condition}.`,variant.answers,true,base?.family||id,variant.additions)
+      question.sourceId=id
+      question.acceptsName=name=>variant.matches(normalized(name))
     }
   }
 })()

@@ -101,7 +101,7 @@ globalThis.DiveTransition = (() => {
       pip.style.backgroundColor=''
       cargo.hidden=skip
       next.disabled=true
-      cargo.textContent=skip?'':'“'+result.name+'” ▼'
+      cargo.textContent=skip?'':result.name+' ▼'
       if(tint) {
         coloredText.className='coloredText'
         coloredText.dataset.answer=cargo.textContent
