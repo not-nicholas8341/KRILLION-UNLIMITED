@@ -150,8 +150,8 @@
   function start() {
     if (scrolling || (view!=='home' && view!=='summary')) return
     Sonar.unlock()
-    const ids=deal(CASUAL_BANK,recent)
-    recent=recent.concat(ids).slice(-CASUAL_BANK.length)
+    const ids=deal(DIVE_BANK,recent)
+    recent=recent.concat(ids).slice(-DIVE_BANK.length)
     write('recent',recent)
     clearInterval(clock)
     dive=new Dive(ids.map(id=>byId.get(id)),Date.now())
@@ -201,6 +201,17 @@
   function submit(pass=false,now=Date.now()) {
     if(scrolling || view!=='question') return
     const raw=$('answer').value.trim()
+    if (!pass && dive.remaining(now)>0) {
+      const suggestion=Deepdrop.suggest(dive.current,raw)
+      if (suggestion) {
+        $('feedback').textContent=raw+' → '+suggestion.name+' · Submit again to confirm'
+        $('answer').value=suggestion.name
+        $('answer').removeAttribute('aria-invalid')
+        $('answer').focus({preventScroll:true})
+        $('answer').select()
+        return
+      }
+    }
     $('answer').blur()
     const result=dive.submit($('answer').value,now,pass)
     if (result==='locked') return
@@ -239,7 +250,10 @@
     $('accepted').classList.toggle('crowned',Boolean(DiveTransition.revealProfile(def).crown))
     $('accepted').textContent=miss?'':result.name
     $('reward').replaceChildren(make('span','+'+def.points+' pts'),make('i'),make('span','sink '+depthText(DiveTransition.sinkMeters(def))))
-    const sample=()=>indexFor(dive.current).entries.find(e=>e.tier===2)?.name
+    const sample=()=>{
+      const {entries}=indexFor(dive.current)
+      return (entries.find(e=>e.tier===2) || entries[0]).name
+    }
     const hint=miss ? 'One possible answer was '+sample()+'.'
       : result.tier===RED_HERRING ? 'A popular pick that sounds unusual.' : ['A little splash starts the dive.', 'You slipped past the school.', 'A flash of blue in the dark.', 'Even the anglerfish are impressed.', 'The trench remembers that one.'][result.tier]
     $('hint').textContent=hint

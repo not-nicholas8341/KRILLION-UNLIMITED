@@ -140,7 +140,7 @@ button.retro:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #treasure{filter:drop-shadow(0 5px #00092755)}
 #treasure canvas{height:clamp(78px,14vh,138px);max-width:46vw;object-fit:contain}
 #rating{font-size:clamp(3.6rem,7.7vw,6.75rem);letter-spacing:.035em;text-transform:uppercase;margin-top:.16em;color:var(--accent);text-shadow:0 5px #061332,0 0 25px #12113975}
-#accepted{color:white;max-width:100%;font:600 clamp(1.3rem,2.2vw,1.75rem)/1.28 var(--body);text-wrap:balance;overflow-wrap:anywhere;text-shadow:0 3px 6px var(--ink);margin-top:7px}
+#accepted{color:var(--accent,white);max-width:100%;font:600 clamp(1.3rem,2.2vw,1.75rem)/1.28 var(--body);text-wrap:balance;overflow-wrap:anywhere;text-shadow:0 3px 6px var(--ink);margin-top:7px}
 #reward{display:flex;gap:.8em;align-items:center;justify-content:center;color:var(--accent);font:400 clamp(1.9rem,3vw,2.5rem)/1 var(--body);text-shadow:var(--shadow);margin-top:20px}
 #reward i{background:currentColor;width:5px;height:5px}
 #hint{margin-top:12px;max-width:38ch;color:#def1ff;text-shadow:0 2px 4px var(--ink);text-wrap:balance}
@@ -355,8 +355,7 @@ body:has(dialog[open]){overflow:hidden}
   font:700 clamp(1rem,3.1vw,1.75rem)/1.25 var(--body);text-shadow:0 3px 0 #01071b;overflow-wrap:anywhere;pointer-events:none;
   box-shadow:0 5px 0 #000a2059,0 10px 35px #00092160}
 #treasure{position:relative}
-#cargo .coloredText{position:absolute;inset:0;padding:inherit;opacity:0}
-#cargo .coloredText::before{content:attr(data-answer)}
+#cargo .coloredText{position:relative;z-index:1}
 #cargo .tint{position:absolute;inset:-1px;border:1px solid var(--tint);border-radius:inherit;opacity:0;
   box-shadow:0 0 20px color-mix(in srgb,var(--tint) 18%,transparent)}
 #cargo .tint::before{content:'';position:absolute;inset:-68px -84px;
@@ -462,7 +461,7 @@ body[data-phase="PRE_ROUND_DESCENT"] #reveal{position:absolute;inset:0;pointer-e
   background:linear-gradient(#fff9d4 25%,currentColor 25% 75%,#f09a2c 75% 87.5%,currentColor 87.5%);
   clip-path:polygon(0 100%,0 12.5%,8% 12.5%,8% 25%,17% 25%,17% 38%,33% 38%,33% 25%,42% 25%,42% 0,58% 0,58% 25%,67% 25%,67% 38%,83% 38%,83% 25%,92% 25%,92% 12.5%,100% 12.5%,100% 100%);
 }
-#accepted.crowned{color:#fff6c9;text-shadow:0 2px 2px #020615,0 0 12px #ffca4255}
+#accepted.crowned{text-shadow:0 2px 2px #020615,0 0 12px #ffca4255}
 #accepted.crowned::before,#accepted.crowned::after{
   content:'';display:inline-block;width:.65em;height:.85em;margin:0 .65em;
   background:var(--accent);clip-path:polygon(40% 0,60% 0,60% 30%,75% 30%,75% 40%,100% 40%,100% 60%,75% 60%,75% 70%,60% 70%,60% 100%,40% 100%,40% 70%,25% 70%,25% 60%,0 60%,0 40%,25% 40%,25% 30%,40% 30%);
