@@ -101,11 +101,10 @@ globalThis.DiveTransition = (() => {
       pip.style.backgroundColor=''
       cargo.hidden=skip
       next.disabled=true
-      cargo.textContent=skip?'':result.name+' ▼'
+      cargo.replaceChildren()
       if(tint) {
         coloredText.className='coloredText'
-        coloredText.dataset.answer=cargo.textContent
-        coloredText.style.color=tint
+        coloredText.textContent=result.name+' ▼'
         cargo.append(coloredText)
       }
       if(crown) {
@@ -120,6 +119,7 @@ globalThis.DiveTransition = (() => {
         layer.style.setProperty('--tint',line.color)
         cargo.append(layer)
         line.layer=layer
+        line.rgb=line.color.slice(1).match(/../g).map(hex=>parseInt(hex,16))
       }
       if(!skip && feedback.textContent && !$('answer').hasAttribute('aria-invalid')) {
         controls.hidden=false
@@ -181,20 +181,27 @@ globalThis.DiveTransition = (() => {
           // Ease into the next color over the last few meters so even
           // the final crossing is visible before the capsule disappears.
           const upcoming=lines[passed]
-          let remaining=1
+          // The visible letters use the same weights as the active glow layers.
+          let remaining=1,red=0,green=0,blue=0
+          const paint=(line,weight)=>{
+            line.layer.style.opacity=weight
+            red+=line.rgb[0]*weight
+            green+=line.rgb[1]*weight
+            blue+=line.rgb[2]*weight
+          }
           if(upcoming?.layer) {
             const preview=.65*ease(clamp(1-(upcoming.depth-f.cameraDepth)/14))
-            upcoming.layer.style.opacity=preview
+            paint(upcoming,preview)
             remaining-=preview
           }
           for(let i=passed-1;i>=0;i--) {
             const line=lines[i]
             const strength=.65+.35*out((ms-line.crossedAt)/130)
-            line.layer.style.opacity=remaining*strength
+            paint(line,remaining*strength)
             remaining*=1-strength
           }
-          const blend=f.u*f.u*(3-2*f.u)
-          coloredText.style.opacity=blend
+          const white=255*remaining
+          coloredText.style.color='rgb('+Math.round(red+white)+','+Math.round(green+white)+','+Math.round(blue+white)+')'
         }
         if(crown) {
           const rise=clamp((ms-landing+1035)/620)

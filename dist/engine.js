@@ -26,9 +26,10 @@ globalThis.Deepdrop = (() => {
       .replace(/[^\p{Letter}\p{Number}]/gu, '')
   }
 
+  const stripArticle = text=>text.replace(/^(?:a|an|the)[\s\p{P}]+/iu,'')
   function indexFor(question) {
     if (indices.has(question)) return indices.get(question)
-    const exact = new Map(), variants = new Map(), plurals = new Map(), entries = []
+    const literal = new Map(), exact = new Map(), variants = new Map(), plurals = new Map(), entries = []
     // Proper names and word clues may depend on the exact spelling.
     const flexible = /^(casual|easy)-/.test(question.id) && !question.variant &&
       ['animals','food','home','outdoors','school','creative','travel','classics'].includes(question.group)
@@ -42,7 +43,7 @@ globalThis.Deepdrop = (() => {
       for (const candidate of row.split('|')) {
         const [name, ...aliases] = candidate.split('~').map(s => s.trim())
         let tier = special.has(normalize(name)) ? RED_HERRING : i
-        if (tier === 4) {
+        if (tier === 4 && question.daily==null) {
           if (legendaryAssigned) {
             previousLegendary.add(name)
             tier = 3
@@ -54,6 +55,7 @@ globalThis.Deepdrop = (() => {
         for (const alias of [name, ...aliases]) {
           const key = normalize(alias)
           if (!key) continue
+          literal.set(alias.toLowerCase(),item)
           if (!exact.has(key)) exact.set(key, item)
           if (question.strict) continue
           if (flexible && key.length>=4) {
@@ -62,7 +64,7 @@ globalThis.Deepdrop = (() => {
             else if (plurals.get(root)!==item) plurals.set(root,null)
           }
           const forms = []
-          if (/^the\s/i.test(alias)) forms.push(alias.slice(4))
+          if (stripArticle(alias)!==alias) forms.push(stripArticle(alias))
           if (alias.includes('&')) forms.push(alias.replaceAll('&',''))
           for (const form of forms) {
             const v = normalize(form)
@@ -73,7 +75,7 @@ globalThis.Deepdrop = (() => {
       }
     })
     for (const [key, item] of variants) if (key && item && !exact.has(key)) exact.set(key, item)
-    const index = {exact, entries, previousLegendary, inflected: flexible ? key=>plurals.get(singular(key)) : null}
+    const index = {literal, exact, entries, previousLegendary, inflected: flexible ? key=>plurals.get(singular(key)) : null}
     indices.set(question, index)
     return index
   }
@@ -99,23 +101,20 @@ globalThis.Deepdrop = (() => {
     return prev[b.length]
   }
 
-  function match(question, raw) {
+  function match(question, raw, fuzzy=true) {
     const value = raw.trim()
     if (!value || value.length>120) return null
     if (question.strict && !/^[a-z]+$/i.test(value)) return null
-    const key = normalize(value)
-    const {exact,inflected} = indexFor(question)
-    const hit = exact.get(key)
+    const {literal,exact,inflected} = indexFor(question)
+    const hit = literal.get(value.toLowerCase()) || exact.get(normalize(value))
     if (hit) return hit
     // A spelling question really does need a correctly spelled word.
     if (question.strict) return null
-    if (/^the\s/i.test(value) && exact.has(key.slice(3))) return exact.get(key.slice(3))
-    if (inflected) {
-      const withoutArticle=normalize(value.replace(/^(?:a|an|the)\s+/i,''))
-      const variant=exact.get(withoutArticle)||inflected(withoutArticle)
-      if (variant) return variant
-    }
-    if (key.length < 4 || /\d/.test(key)) return null
+    const bare = stripArticle(value)
+    const key = normalize(bare)
+    const variant = literal.get(bare.toLowerCase()) || exact.get(key) || inflected?.(key)
+    if (variant) return variant
+    if (!fuzzy || key.length < 4 || /\d/.test(key)) return null
     let best = null, bestDistance = 3, tied = false
     for (const [alias, entry] of exact) {
       if (alias.length < 4 || /\d/.test(alias)) continue
@@ -134,6 +133,10 @@ globalThis.Deepdrop = (() => {
     return tied ? null : best
   }
 
+  function suggest(question, raw) {
+    return match(question,raw,false) ? null : match(question,raw)
+  }
+
   function shuffle(items, random) {
     const a = [...items]
     for (let i=a.length-1; i>0; i--) {
@@ -146,6 +149,16 @@ globalThis.Deepdrop = (() => {
   // Recent prompts fall behind unseen ones. Families keep questions with
   // substantially overlapping answers out of the same dive.
   function deal(bank, recent = [], random = Math.random) {
+    // Choose a whole unseen daily set. The importer preserves source order.
+    if (bank[0]?.daily!=null) {
+      const groups=[]
+      for (let i=0;i<bank.length;i+=ROUNDS) groups.push(bank.slice(i,i+ROUNDS))
+      const lastSeen=new Map(recent.map((id,i)=>[id,i+1]))
+      const age=group=>lastSeen.get(group[0].id)||0
+      const oldest=Math.min(...groups.map(age))
+      const choices=groups.filter(group=>age(group)===oldest)
+      return choices[Math.floor(random()*choices.length)].map(q=>q.id)
+    }
     if (new Set(bank.map(q => q.id)).size < ROUNDS) throw new Error('Insufficient prompts')
     const recency = new Map(recent.map((id,i) => [id, i+1]))
     const lastDive = new Set(recent.slice(-ROUNDS))
@@ -265,5 +278,5 @@ globalThis.Deepdrop = (() => {
     if (depth>=200) return 'Twilight zone'
     return 'Sunlit reef'
   }
-  return {TIERS, ROUNDS, DURATION, MISS, RED_HERRING, normalize, indexFor, match, deal, Dive, shareText, zone}
+  return {TIERS, ROUNDS, DURATION, MISS, RED_HERRING, normalize, indexFor, match, suggest, deal, Dive, shareText, zone}
 })()

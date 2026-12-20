@@ -8,3 +8,6 @@ Thumbs.db
 *.zip
 coverage/
 .playwright/
+
+scripts/bank_builder/.cache/
+__pycache__/

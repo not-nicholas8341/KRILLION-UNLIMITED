@@ -1,60 +1,61 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import '../dist/bank.js'
+import '../dist/engine.js'
 
-const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8')
-for(const [,file] of html.matchAll(/<script defer src="([^"]+\.js)"/g)) {
-  await import('../dist/'+file)
-  if(file==='data/coverage.js') break
-}
-const {match,indexFor,deal}=Deepdrop
-const cards=new Map(CASUAL_BANK.map(q=>[q.id,q]))
+const {ROUNDS,deal,indexFor,match,suggest,TIERS}=Deepdrop
 
-test('active cards have broad, reachable answers and one Legendary',()=>{
-  assert.equal(cards.size,CASUAL_BANK.length)
-  for(const q of CASUAL_BANK) {
-    const {entries}=indexFor(q)
-    assert.ok(entries.length>=22,q.id)
-    assert.equal(entries.filter(e=>e.tier===4).length,1,q.id)
-    for(const e of entries) assert.equal(match(q,e.name),e,q.id+' / '+e.name)
+test('the live bank contains only complete, ordered daily sets',()=>{
+  const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8')
+  assert.doesNotMatch(html,/src="(?:data\/|catalog\.js)/)
+  assert.ok(DIVE_BANK.length>=ROUNDS)
+  assert.equal(DIVE_BANK.length%ROUNDS,0)
+  assert.equal(new Set(DIVE_BANK.map(q=>q.id)).size,DIVE_BANK.length)
+  assert.equal(new Set(DIVE_BANK.map(q=>q.daily)).size,DIVE_BANK.length/ROUNDS)
+  for(let i=0;i<DIVE_BANK.length;i+=ROUNDS) {
+    const first=DIVE_BANK[i]
+    for(let j=0;j<ROUNDS;j++) {
+      const q=DIVE_BANK[i+j]
+      assert.equal(q.id,'daily-'+first.daily+'-'+(j+1))
+      assert.equal(q.date,first.date)
+      assert.ok(q.prompt && indexFor(q).entries.length,q.id)
+    }
   }
 })
 
-test('everyday guesses and alternate names reach the intended prompts',()=>{
-  for(const [id,guesses] of Object.entries({
-    'easy-drinks':['iced latte','boba','chai','matcha'],
-    'easy-rivers':['Amazon River','River Nile','Mississippi River'],
-    'easy-dogs':['golden','labradoodle','pitbull'],
-    'easy-city-break':['LA','Tokyo','NYC'],
-    'easy-supermarket':['shampoo','peanut butter cups','batteries'],
-    'casual-ocean-animals':['sea bunny','blue whale','manta ray'],
-    'casual-kitchen':['fork','spoon','garlic press'],
-    'easy-superpowers':['teleport','flying','time travel'],
-    'casual-school-day':['eraser','sharpener','sticky notes'],
-    'easy-video-games':['GTA V','Warzone','Brawl Stars']
-  })) for(const guess of guesses) assert.ok(match(cards.get(id),guess),id+' / '+guess)
-  assert.equal(match(cards.get('easy-dogs'),'airplane'),null)
+test('every listed answer keeps its source tier and matches directly',()=>{
+  assert.deepEqual(TIERS.slice(0,6).map(t=>t.points),[10,30,60,85,100,15])
+  for(const q of DIVE_BANK) q.tiers.forEach((row,tier)=>{
+    for(const entry of row.split('|').filter(Boolean)) {
+      const [name,...aliases]=entry.split('~')
+      for(const form of [name,...aliases]) {
+        assert.deepEqual(match(q,form,false),{name,tier},q.id+' / '+form)
+        assert.equal(suggest(q,form),null)
+      }
+    }
+  })
 })
 
-test('a dive deals at least six direct questions',()=>{
+test('dealing cycles through all dates without mixing or reordering prompts',()=>{
   const recent=[]
-  for(let i=0;i<50;i++) {
-    const ids=deal(CASUAL_BANK,recent)
-    assert.equal(new Set(ids).size,7)
-    assert.ok(ids.filter(id=>cards.get(id).variant).length<=1)
+  for(let i=0;i<DIVE_BANK.length;i+=ROUNDS) {
+    const ids=deal(DIVE_BANK,recent)
+    const first=DIVE_BANK.findIndex(q=>q.id===ids[0])
+    assert.equal(first%ROUNDS,0)
+    assert.deepEqual(ids,DIVE_BANK.slice(first,first+ROUNDS).map(q=>q.id))
     recent.push(...ids)
   }
+  assert.equal(new Set(recent).size,DIVE_BANK.length)
 })
 
-test('expanded guesses work in direct prompts and respect word clues',()=>{
-  for(const [id,guess] of [
-    ['casual-rainy-day','brolly'],
-    ['easy-drinks','hojicha'],
-    ['easy-casual-costumes-long','Jack Skellington'],
-    ['casual-ocean-animals','cookiecutter shark'],
-    ['easy-u-s-cities','Alabaster'],
-    ['easy-park','go jogging'],
-    ['easy-superpowers','pause time']
-  ]) assert.ok(match(cards.get(id),guess),id+' / '+guess)
-  assert.equal(match(cards.get('easy-casual-costumes-long'),'witch'),null)
+test('articles and accents are direct matches, only close typos need confirmation',()=>{
+  const q={tiers:['An éclair|The Coconut|A plum|C|C++|C#']}
+  for(const guess of ['éclair','THE ECLAIR!','an eclair','a plum','plum','a coconut']) {
+    assert.ok(match(q,guess,false))
+    assert.equal(suggest(q,guess),null)
+  }
+  for(const name of ['C','C++','C#']) assert.equal(match(q,name).name,name)
+  assert.equal(suggest(q,'a cocnout').name,'The Coconut')
+  assert.equal(suggest(q,'an unrelated answer'),null)
 })
