@@ -3,15 +3,13 @@
 globalThis.Ocean = (() => {
   const byId = id => document.getElementById(id)
   const canvas=byId('wildlife'), ctx=canvas.getContext('2d')
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  // Follow the OS until the player explicitly chooses a game preference.
-  // A preview link affects just this tab and never writes to system settings.
+  // Enable dives by default. A link can override the saved game preference.
   const params=new URLSearchParams(location.search)
   let motion=params.get('motion')
   if (!['on','off'].includes(motion)) {
     try { motion=localStorage.getItem('deepdrop.scroll') } catch {}
   }
-  const animationsOn=()=>motion==='on' || (motion!=='off' && !reduced.matches)
+  const animationsOn=()=>motion!=='off'
   function syncMotion() {
     const control=byId('motion')
     control.setAttribute('aria-pressed',String(animationsOn()))
@@ -467,7 +465,6 @@ globalThis.Ocean = (() => {
   addEventListener('pagehide',pause)
   addEventListener('pageshow',run)
   document.addEventListener('visibilitychange',()=>document.hidden?pause():run())
-  reduced.addEventListener('change',()=>{syncMotion();run()})
   document.fonts.ready.then(run)
   syncMotion()
   resize()
